@@ -1117,6 +1117,38 @@ const toolDefinitions = {
       required: ["hospital_id", "code_type", "code"]
     }
   },
+  batch_get_hospital_provider_code_cost_history: {
+    name: "batch_get_hospital_provider_code_cost_history",
+    title: "Batch get a hospital's charge history for codes",
+    description: "Batch counterpart to get_hospital_provider_code_cost_history: one hospital's charges for 1 to 100 codes in each of its filings (revisions), oldest first, in one call (upstream #2287), results in request order. Use for a list of codes with each one's price over time instead of one history call per code. A code the hospital never charges is an entry whose revisions are all empty, not an error. group_by (default per billing class, methodology and setting; use GROUP_BY_ALL or a filter naming one group for one line per code) and filter apply to every code and filing. unbuilt_revision_ids lists filings with no data built yet. Backed by the hospital-prices serving snapshot; fails with UNAVAILABLE until the server has opened one.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        hospital_id: { type: "string", description: "Opaque hospital identifier from list_hospitals." },
+        codes: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              code_type: { type: "string" },
+              code: { type: "string" }
+            },
+            required: ["code_type", "code"]
+          }
+        },
+        filter: priceTermsFilterSchema,
+        group_by: groupBySchema
+      },
+      required: ["hospital_id", "codes"]
+    }
+  },
   get_code_provider_state_price_summary: {
     name: "get_code_provider_state_price_summary",
     title: "Summarize a code's hospital prices by state",
@@ -1878,6 +1910,22 @@ function createMcpServer(): Server {
           filter: toPriceTermsFilter(args.filter),
           group_by: args.group_by ?? "GROUP_BY_PER_COMBINATION"
         }, { hospital_id: args.hospital_id, code_type: args.code_type, code: args.code })
+      }
+
+      if (request.params.name === "batch_get_hospital_provider_code_cost_history") {
+        const args = z.object({
+          hospital_id: z.string(),
+          codes: z.array(z.object({ code_type: z.string(), code: z.string() })).min(1),
+          filter: priceTermsFilterZod,
+          group_by: groupByZod
+        }).parse(request.params.arguments)
+
+        return callProviderRpc("batch_get_hospital_provider_code_cost_history", "BatchGetHospitalProviderCodeCostHistory", {
+          hospital_id: args.hospital_id,
+          codes: args.codes,
+          filter: toPriceTermsFilter(args.filter),
+          group_by: args.group_by ?? "GROUP_BY_PER_COMBINATION"
+        }, { hospital_id: args.hospital_id, code_count: args.codes.length })
       }
 
       if (request.params.name === "get_code_provider_state_price_summary") {

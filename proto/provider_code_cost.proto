@@ -35,6 +35,13 @@ service ProviderCodeCostService {
   // call, for a chart of the code's price revision over revision.
   rpc GetHospitalProviderCodeCostHistory(HospitalProviderCodeCostHistoryRequest)
       returns (HospitalProviderCodeCostHistoryResponse);
+  // GetHospitalProviderCodeCostHistory for up to 100 codes of one hospital
+  // (#2287), answered from one read of each of the hospital's filings' own
+  // provider code-cost files (one per filing, not one per code and filing), for
+  // a list of codes with each one's price over time.
+  rpc BatchGetHospitalProviderCodeCostHistory(
+      BatchHospitalProviderCodeCostHistoryRequest)
+      returns (BatchHospitalProviderCodeCostHistoryResponse);
   // The codes one hospital reports on its latest revision, as ListCodes lists
   // them (code_catalog's description, hospital count and AI description, with
   // the same code_type, query and sort), each with the hospital's own
@@ -237,6 +244,49 @@ message ProviderCodeRef {
   string code_type = 1;
   // e.g. "99213"
   string code = 2;
+}
+
+message BatchHospitalProviderCodeCostHistoryRequest {
+  // HospitalRecord.hospital_id from ListHospitals. Empty is INVALID_ARGUMENT.
+  string hospital_id = 1;
+  // 1 to 100 codes, else INVALID_ARGUMENT, as is a malformed code. The same
+  // code twice (also after canonicalization) is answered twice.
+  repeated ProviderCodeRef codes = 2;
+  // As HospitalProviderCodeCostHistoryRequest's, applied to every code and
+  // filing.
+  PriceTermsFilter filter = 3;
+  GroupBy group_by = 4;
+}
+
+// One requested code's price in each of the hospital's filings.
+message HospitalProviderCodeCostHistoryEntry {
+  // The requested code in canonical form.
+  string code_type = 1;
+  string code = 2;
+  // As HospitalProviderCodeCostHistoryResponse.revisions: every filing with a
+  // provider code-cost file, oldest revision_date first, with no costs and no
+  // all_terms in those that don't charge the code. A code the hospital never
+  // charges has every revision empty; it is not an error.
+  repeated HospitalProviderCodeCostRevision revisions = 3;
+  // As HospitalProviderCodeCostsResponse's.
+  optional string ai_description = 4;
+  optional LlmProvenance ai_description_provenance = 5;
+}
+
+// NOT_FOUND when hospital_id names no hospital. A filing held for review
+// (#2204) is left out. UNAVAILABLE while the server has no snapshot open.
+message BatchHospitalProviderCodeCostHistoryResponse {
+  string hospital_id = 1;
+  // As its newest filing names it.
+  string hospital_name = 2;
+  string location = 3;
+  // The grouping of each revision's costs, as the request asked.
+  GroupBy group_by = 4;
+  // One per requested code, in request order.
+  repeated HospitalProviderCodeCostHistoryEntry results = 5;
+  // The hospital's filings that have no provider code-cost file yet (not
+  // loaded, or not built), left out of every entry's revisions.
+  repeated string unbuilt_revision_ids = 6;
 }
 
 message BatchHospitalProviderCodeCostsRequest {
